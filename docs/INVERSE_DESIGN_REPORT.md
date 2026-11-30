@@ -1,12 +1,12 @@
 # Inverse Design Knowledge Base
 
 **Last Updated:** November 2026  
-**Active Branch:** `feat/inverse-design` (HEAD: `d458e5a0d`, synchronized with `origin/main`)  
+**Active Branch:** `feat/inverse-design`  
 **Design Reference:** [`docs/superpowers/specs/2026-10-23-inverse-design-design.md`](superpowers/specs/2026-10-23-inverse-design-design.md)  
 **Detailed Review:** [`docs/superpowers/plans/2026-10-28-model-v1-review.md`](superpowers/plans/2026-10-28-model-v1-review.md)  
 **Interactive Explainer:** [`docs/inverse_design_explainer.html`](inverse_design_explainer.html)  
-**Later Designs:** [`reward fine-tuning`](superpowers/specs/2026-11-04-reward-finetuning-design.md), [`active learning`](superpowers/specs/2026-11-04-active-learning-design.md)  
-**Outcomes of every run:** [`LOGBOOK.md`](../LOGBOOK.md) (entries `INV-*`)  
+**Later Designs:** [`reward fine-tuning`](superpowers/specs/2026-11-04-reward-finetuning-design.md), [`active learning`](superpowers/specs/2026-11-04-active-learning-design.md), [`exploration & judge`](superpowers/specs/2026-11-13-exploration-judge-design.md), [`learning during exploration`](superpowers/specs/2026-11-14-learning-during-exploration-design.md)  
+**Outcomes of every run:** [`LOGBOOK.md`](../LOGBOOK.md) (entries `INV-*`, `REVIEW-1`, `JOINT-FLOW-*`, `DESIGN-*`, `CASE-OOD-100`)  
 
 ---
 
@@ -14,12 +14,18 @@
 
 Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unknown transmission spectrum $T(E)$ to the nearest *catalogued* device. The catalogue covers graphene, silicene, germanene, hBN, MoS₂, phosphorene, square and triangular ribbons; lookup can only return one of its entries, so a spectrum from an uncatalogued material is necessarily assigned to a wrong one.
 
-**Inverse Design** replaces "nearest catalogued device" with **"most probable tight-binding host"** across a continuous space of tight-binding Hamiltonians:
-1. **Input**: A target disordered transmission spectrum $T(E)$ with 416 energy channels ($E \in [0, 8.3]\,\text{eV}$, $\Delta E = 0.02\,\text{eV}$, InputSpec v4).
-2. **Generative Model (`InverseModel`)**: Predicts the discrete lattice/edge configuration and continuous tight-binding parameters (hoppings, on-site potentials, ribbon width $w \in [4, 22]$, and defect concentration $c$).
-3. **Clustering (`candidates.py`)**: Draws 1,000 posterior samples and aggregates them into up to 5 distinct candidate hosts with calibrated probabilities.
-4. **Physical Verification (`verify.py` & `refine.py`)**: Simulates 50 fresh disorder seeds using recursive Green's functions (RGF). Recreates the target spectrum if the misfit falls within the 95th percentile spread of the ensemble; refines host parameters via trust-region optimization if near the threshold.
-5. **Bayesian Update (`posterior.py`)**: Combines generative prior belief with simulation likelihood and unassigned background mass.
+**Inverse Design** replaces "nearest catalogued device" with **"most probable tight-binding host"** across a continuous space of tight-binding Hamiltonians spanning both **hexagonal (`p6mm`)** and **tetragonal (`p4mm`)** parent lattices. The codebase implements three solver generations:
+
+1. **Two-Head Inverse Model & Surrogate Exploration (`InverseModel`, `JudgeModel`)**:
+   - Takes a target disordered transmission spectrum $T(E)$ on 416 energy channels ($E \in [0, 8.3]\,\text{eV}$, $\Delta E = 0.02\,\text{eV}$, InputSpec v4).
+   - Predicts discrete lattice/edge state (156 states) and continuous tight-binding parameters (hoppings, on-site potentials, ribbon width $w \in [4, 22]$, defect concentration $c$).
+   - Clusters 1,000 posterior samples into up to 5 candidate hosts (`candidates.py`), screens candidates with the fast forward surrogate (`judge.py`, `explore.py`), verifies with recursive Green's functions (`verify.py`, `refine.py`), and updates probabilities (`posterior.py`).
+2. **Three-Stage Physics-Factored Structural Pipeline (`StructuralPipeline`, `unified_models.py`)**:
+   - Exploits Landauer factorisation $T(E) = C(E) \cdot \bar{\tau}(E)$ in three stages: Stage 0 clean-staircase deconvolution (`deconvolver.py`), Stage 1 gauge-free family + heteroscedastic ordinal width classification (`geometry_model.py`), and Stages 2–3 pure-Hamiltonian flow + decoupled concentration regression (`hamiltonian_flow.py`).
+   - Extended in `unified_models.py` / `unified_codec.py` to full-band (`[E_bot, E_top]`, 512-bin) spectra spanning all 12 patterns / 118 gauge-free families across hexagonal (`74` families) and tetragonal (`44` families) lattices.
+3. **Classifier-Free Conditional Flow Matching (`joint_flow.py`, `universal_flow.py`, `ribbon_infer.py`)**:
+   - Directly models the joint continuous distribution over crystal frame, Wyckoff pattern, ribbon width, tight-binding parameters, and disorder concentration (`joint_flow.py`, 40D/42D codec) without a discrete state bottleneck.
+   - Companion lattice-agnostic 25D spectral-moment flow (`universal_flow.py`) covers multi-crystal and multi-orbital devices; `ribbon_infer.py` chains inference, candidate screening, and optional RGF verification.
 
 ---
 
@@ -28,68 +34,90 @@ Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unkn
 ### Core Pipeline (`src/shazam/inverse/`)
 | Module | Path | Key Functions & Responsibilities |
 | :--- | :--- | :--- |
-| **`model.py`** | [`src/shazam/inverse/model.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/model.py) | Defines `InverseModel`, `make_encoder`, and `run_encoder`. Supports CNN and MLP backbones, extra stride-1 conv depth, GroupNorm, discrete classifier head (156 states), and continuous normalizing flow head (14 slots). |
-| **`encoding.py`** | [`src/shazam/inverse/encoding.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/encoding.py) | Encodes/decodes prior draws to vectors. Handles 156 discrete states (pattern $\times$ lead gauge $\times$ switches), active slot masks, and canonical parameter bounds. |
-| **`candidates.py`** | [`src/shazam/inverse/candidates.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/candidates.py) | Clusters 1,000 posterior samples into at most 5 `Candidate` objects. Computes 90% marginal intervals, Mahalanobis distances, and probability shares. |
-| **`verify.py`** | [`src/shazam/inverse/verify.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/verify.py) | RGF recreation check across 50 fresh seeds. Computes clean + disordered transmission envelopes, misfit ranks, and simulation log-likelihoods. |
-| **`refine.py`** | [`src/shazam/inverse/refine.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/refine.py) | Local trust-region optimization of candidate continuous parameters when initial simulation check marginally misses. |
-| **`posterior.py`** | [`src/shazam/inverse/posterior.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/posterior.py) | Bayesian updating of candidate probabilities: combines prior weights, simulation likelihoods, and background mass ($p_0$). |
-| **`design.py`** | [`src/shazam/inverse/design.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/design.py) | End-to-end `inverse_design(spectrum)` entry point. Generates final JSON report containing candidates, verification verdicts, and updated probabilities. |
-| **`calibration.py`** | [`src/shazam/inverse/calibration.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/calibration.py) | Evaluation metrics: expected calibration error (ECE), 90% coverage gate, Simulation-Based Calibration (SBC) rank tests. |
-| **`autoencoder.py`** | [`src/shazam/inverse/autoencoder.py`](file:///run/media/shardul/storage/machine_learning/transmission_github/transmissions/src/shazam/inverse/autoencoder.py) | Standalone `SpectrumAutoencoder` supporting clean pristine reconstruction from disordered spectra with identical encoder interfaces. |
+| **`model.py`** | [`src/shazam/inverse/model.py`](../src/shazam/inverse/model.py) | Defines `InverseModel`, `EnsembleInverseModel`, `make_encoder`, and `run_encoder`. Supports CNN (`avg13`, `conv52`, `multiscale`, `extrema26` pools + `amp_bypass`) and MLP backbones, discrete classifier head (156 states), and continuous flow head (14 slots, `direct` or `bandtop` scale). |
+| **`encoding.py`** | [`src/shazam/inverse/encoding.py`](../src/shazam/inverse/encoding.py) | Encodes/decodes prior draws to `(state, z)` vectors. Handles 156 discrete states (pattern $\times$ lead gauge $\times$ switches), active slot masks, and canonical parameter bounds. |
+| **`codec.py`** | [`src/shazam/inverse/codec.py`](../src/shazam/inverse/codec.py) | Single source of truth for static structural tables, lead-free physical families (74 hexagonal families), slot bounds, and differentiable `(state, z) -> physical_ev` decoding in PyTorch and NumPy. |
+| **`judge.py`** | [`src/shazam/inverse/judge.py`](../src/shazam/inverse/judge.py) | Forward surrogate `JudgeModel` (`arch="mlp"` and physical-eV + 1D-Conv FiLM `arch="physconv"`, with optional `gauge_free_clean=True` lead-invariance). Predicts clean-channel envelope and disordered 10-point patch transmission without running RGF. |
+| **`flow_features.py`** | [`src/shazam/inverse/flow_features.py`](../src/shazam/inverse/flow_features.py) | Batched Top-$K$ flow integration (`extract_top_k_flow`) yielding deterministic endpoints, posterior means/covariances, and candidate + spectrum features. |
+| **`rerank.py`** | [`src/shazam/inverse/rerank.py`](../src/shazam/inverse/rerank.py) | Cross-candidate self-attention re-ranker (`FlowStateReranker`) adjusting Top-$K$ state logits from flow trajectory diagnostics. |
+| **`explore.py`** | [`src/shazam/inverse/explore.py`](../src/shazam/inverse/explore.py) | Surrogate-guided candidate search (`answer`, `answer_flow_stratified`) combining stored-spectrum `Lookup`, flow-covariance Cholesky mutations (`mutate_cov`), and batched gradient ascent through `JudgeModel` (`refine_grad`). |
+| **`devices.py`** | [`src/shazam/inverse/devices.py`](../src/shazam/inverse/devices.py) | Simulates proposed devices into the stored row format for exploration campaigns. |
+| **`candidates.py`** | [`src/shazam/inverse/candidates.py`](../src/shazam/inverse/candidates.py) | Clusters 1,000 posterior samples into at most 5 `Candidate` objects (modal family/width medoids). Computes 90% marginal intervals, Mahalanobis distances, and probability shares. |
+| **`verify.py`** | [`src/shazam/inverse/verify.py`](../src/shazam/inverse/verify.py) | RGF recreation check across 50 fresh seeds. Computes clean + disordered transmission envelopes, misfit ranks, and simulation log-likelihoods. |
+| **`refine.py`** | [`src/shazam/inverse/refine.py`](../src/shazam/inverse/refine.py) | Posterior-guided trust-region optimization of candidate continuous parameters (with smoothed internal objective and $w \pm 1$ fallback) when initial simulation check marginally misses. |
+| **`posterior.py`** | [`src/shazam/inverse/posterior.py`](../src/shazam/inverse/posterior.py) | Bayesian updating of candidate probabilities: combines prior weights, simulation likelihoods, and background mass ($p_0$). |
+| **`design.py`** | [`src/shazam/inverse/design.py`](../src/shazam/inverse/design.py) | End-to-end `inverse_design(spectrum)` entry point. Generates final JSON report containing candidates, verification verdicts, and updated probabilities. |
+| **`calibration.py`** | [`src/shazam/inverse/calibration.py`](../src/shazam/inverse/calibration.py) | Evaluation metrics: expected calibration error (ECE), 90% coverage gate, Simulation-Based Calibration (SBC) rank tests. |
+| **`autoencoder.py`** | [`src/shazam/inverse/autoencoder.py`](../src/shazam/inverse/autoencoder.py) | Standalone `SpectrumAutoencoder` supporting clean pristine reconstruction from disordered spectra with identical encoder interfaces. |
 | **`data.py`** | [`src/shazam/inverse/data.py`](../src/shazam/inverse/data.py) | Shard loading (`load_split`), the seed split (`split_mask`), draws from stored arrays, data provenance. |
-| **`pattern.py`** | [`src/shazam/inverse/pattern.py`](../src/shazam/inverse/pattern.py) | `PatternModel`: lattice-type-only classifier (the band-top CNN encoder and a 7-way head over C, H, K, C+H, C+K, H+K, C+H+K), optional dropout; `pattern_labels` maps stored `on` rows to the 7 patterns. |
+| **`pattern.py`** | [`src/shazam/inverse/pattern.py`](../src/shazam/inverse/pattern.py) | `PatternModel`: lattice-type-only classifier (band-top CNN encoder and 7-way head over C, H, K, C+H, C+K, H+K, C+H+K), optional dropout; `pattern_labels` maps stored `on` rows to the 7 patterns. |
 | **`reward.py`** | [`src/shazam/inverse/reward.py`](../src/shazam/inverse/reward.py) | Truth rewards for phase-1 fine-tuning: label and physics cost tables over the 156 states, flow rewards. |
 | **`sim_reward.py`** | [`src/shazam/inverse/sim_reward.py`](../src/shazam/inverse/sim_reward.py) | Simulator reward for phase-2 fine-tuning: simulate a candidate with a fresh disorder seed and score how well it recreates the target. |
-| **`active.py`** | [`src/shazam/inverse/active.py`](../src/shazam/inverse/active.py) | Active learning: cell assignment, empirical-Bayes shrinkage, expected gain, the tilted proposal sampler and the pooled importance weights. Pure NumPy. |
-| **`closeness.py`** | [`src/shazam/inverse/closeness.py`](../src/shazam/inverse/closeness.py) | Spectrum closeness in units of seed-to-seed noise (smoothed misfit / m0 of the target), the nearest-stored-spectrum lookup and the scoreboard summary. Pure NumPy. |
-| **`realism.py`** | [`src/shazam/inverse/realism.py`](../src/shazam/inverse/realism.py) | The realistic-host criterion: near a known material of spec 4.3 (same site types, every energy and hopping in eV within `REL_TOL` of the material's value or `ABS_TOL` eV where it has none). `candidates.is_realistic` applies it, so `design()` simulates only candidates near a known material and counts the rest as background. |
+| **`active.py`** | [`src/shazam/inverse/active.py`](../src/shazam/inverse/active.py) | Active learning: cell assignment, empirical-Bayes shrinkage, expected gain, tilted proposal sampler, and pooled importance weights. Pure NumPy. |
+| **`closeness.py`** | [`src/shazam/inverse/closeness.py`](../src/shazam/inverse/closeness.py) | Spectrum closeness in units of seed-to-seed noise (smoothed misfit / `m0` of the target), nearest-stored-spectrum lookup, and scoreboard summary. Pure NumPy. |
+| **`realism.py`** | [`src/shazam/inverse/realism.py`](../src/shazam/inverse/realism.py) | Realistic-host criterion: near a known material of spec 4.3 (same site types, every energy and hopping in eV within `REL_TOL` or `ABS_TOL` eV). `candidates.is_realistic` applies it in `design()`. |
 | **`runio.py`** | [`src/shazam/inverse/runio.py`](../src/shazam/inverse/runio.py) | Atomic checkpoint writes and the run's code version. |
+
+### Structural Inversion & Conditional Flow Matching (`src/shazam/inverse/`)
+| Module | Path | Key Functions & Responsibilities |
+| :--- | :--- | :--- |
+| **`deconvolver.py`** | [`src/shazam/inverse/deconvolver.py`](../src/shazam/inverse/deconvolver.py) | Stage 0 Clean-Staircase Deconvolver (`StaircaseDeconvolver`): maps disordered 1D $T(E)$ to the clean open-channel staircase $\hat{C}(E)$. |
+| **`geometry_model.py`** | [`src/shazam/inverse/geometry_model.py`](../src/shazam/inverse/geometry_model.py) | Stage 1 Gauge-Free Geometry & Heteroscedastic Ordinal Width Classifier (`GeometryModel`) over the 74 physical hexagonal families and discrete widths. |
+| **`hamiltonian_flow.py`** | [`src/shazam/inverse/hamiltonian_flow.py`](../src/shazam/inverse/hamiltonian_flow.py) | Stages 2 & 3: AdaLN-Zero pure-Hamiltonian flow (`HamiltonianFlowModel`) and decoupled concentration regressor (`ConcentrationModel`) with conformal intervals. |
+| **`structural_pipeline.py`** | [`src/shazam/inverse/structural_pipeline.py`](../src/shazam/inverse/structural_pipeline.py) | End-to-end 3-Stage Structural & Hamiltonian Inverse Pipeline (`StructuralPipeline`) and evaluation helpers. |
+| **`unified_codec.py`** | [`src/shazam/inverse/unified_codec.py`](../src/shazam/inverse/unified_codec.py) | Unified gauge-free codec spanning 6-fold Hexagonal (`74` families) and 4-fold Tetragonal (`44` families) across 12 Wyckoff patterns. |
+| **`unified_models.py`** | [`src/shazam/inverse/unified_models.py`](../src/shazam/inverse/unified_models.py) | Unified full-band (`[E_bot, E_top]`, 512-bin) 3-Stage Structural & Hamiltonian Inverse Models + Judge. |
+| **`joint_codec.py`** | [`src/shazam/inverse/joint_codec.py`](../src/shazam/inverse/joint_codec.py) | Classifier-free 40D (and 42D dual log-linear width) joint device codec and window-aware spectral preprocessor. |
+| **`joint_dataset.py`** | [`src/shazam/inverse/joint_dataset.py`](../src/shazam/inverse/joint_dataset.py) | Multi-source ribbon dataset unifier, memory-mapped cache builder, and stratified sampler. |
+| **`joint_flow.py`** | [`src/shazam/inverse/joint_flow.py`](../src/shazam/inverse/joint_flow.py) | Classifier-free conditional flow matching (`JointDeviceFlow`: domain-agnostic Model A with 32-zone dilated context + deformable 1D spectral queries, and physics-informed Model B). |
+| **`universal_codec.py`** | [`src/shazam/inverse/universal_codec.py`](../src/shazam/inverse/universal_codec.py) | Phase-2 universal lattice-agnostic 25D device codec and spectral-moment engine. |
+| **`universal_dataset.py`** | [`src/shazam/inverse/universal_dataset.py`](../src/shazam/inverse/universal_dataset.py) | Phase-2 universal multi-crystal + multi-orbital dataset unifier and stratified memory-mapped cache. |
+| **`universal_flow.py`** | [`src/shazam/inverse/universal_flow.py`](../src/shazam/inverse/universal_flow.py) | Phase-2 universal lattice-agnostic conditional flow matching (`Universal-A` vs. `Universal-B`). |
+| **`ribbon_infer.py`** | [`src/shazam/inverse/ribbon_infer.py`](../src/shazam/inverse/ribbon_infer.py) | Unified end-to-end classifier-free ribbon flow inference engine (`univ_b` / `model_a` / `model_b`, channel screening, optional RGF verification). |
 
 ### Supporting Packages & Scripts
 - **Physics Engine (`src/tbribbon/`)**:
-  - `parent.py`: Hexagonal parent Hamiltonian builder spanning site types C (centre), H (honeycomb A/B), and K (kagome midpoints).
-  - `parent_data.py`: Preprocessing transforms (`to_input_linear`, `to_input_bandtop`, `pristine_target_bandtop`).
+  - `parent.py` & `parent_prior.py`: Hexagonal (`p6mm`) parent Hamiltonian builder and prior spanning site types C (centre), H (honeycomb A/B), and K (kagome midpoints).
+  - `parent_data.py`: Half-band simulation and preprocessing transforms (`to_input_linear`, `to_input_bandtop`, `pristine_target_bandtop`).
+  - `tetragonal.py` & `tetragonal_prior.py`: 4-fold tetragonal (`p4mm`) parent tight-binding ribbon engine and prior (`{S, L, P}` Wyckoff orbits, 5 patterns, 44 gauge-free families).
+  - `fullband_data.py`: Full-band (`[E_bot, E_top]`, 512-bin) simulation and strict label-free input preprocessing.
+  - `bloch_torch.py`: Batched, differentiable 1D Bloch band solver for hexagonal parent ribbons in PyTorch.
   - `leads.py` & `transport.py`: Causal decimation with `LeadCache` energy-shift retries (`1j * 1e-9`) preventing Sancho-Rubio NaNs.
 - **Execution Scripts (`scripts/`)**:
-  - `scripts/build/train_inverse.py`: Inverse model trainer with AdamW, Cosine/Plateau scheduling, and feature flags (`--encoder`, `--input`, `--extra-conv`, `--pool`, `--embed` for the encoder output width, `--seed`, `--max-draws`, `--extra-data` for importance-weighted active-learning rows, `--add-data` for unweighted extra train rows such as the near-material data, `--drop-pattern` to leave a lattice type out of train and val, `--scale bandtop` to let the flow model the band top over the energy scale).
-  - `scripts/build/train_pattern.py`: Trains the lattice-type-only classifier (`--dropout`, `--weight-decay`, `--label-smoothing`, `--noise`).
-  - `scripts/build/finetune_inverse.py`, `finetune_simulator.py`, `reward_tables.py`: Reward fine-tuning, phase 1 (truth reward), phase 2 (simulator reward) and their cost tables.
-  - `scripts/build/acquire_round.py`: Active learning, steps 0-1: per-cell diagnosis and the round's tilted proposal (`cells_round{k}.json`). No simulation.
-  - `scripts/build/train_autoencoder.py`: Pretrains denoising autoencoder (`ae_cnn`, `ae_mlp`).
-  - `scripts/evaluate/compare_inverse.py`: Side-by-side McNemar statistical comparison of models across 15,000 validation draws.
-  - `scripts/evaluate/eval_inverse.py`: Benchmarks against hidden catalogue materials and synthetic test draws.
-  - `scripts/evaluate/probe_latent.py`: Linear/logistic probing of encoder representations.
-  - `scripts/evaluate/eval_pattern.py`: Lattice-type accuracy, top-2, ECE, confusion matrix, 156-state top-1 and McNemar for lattice-type and full models; `--drop-pattern` scores without a lattice type.
-  - `scripts/evaluate/eval_active_round.py`: Targets and guards of an active-learning round on the shared val split. No simulation.
-  - `scripts/evaluate/compare_reward.py`: The reward-run comparison table for any set of models.
-  - `scripts/evaluate/eval_closeness.py`: Spectrum-closeness scoreboard: how close the hosts each method proposes are to the target's spectrum (one fresh simulation per host), against the lookup of the nearest stored train spectra. `--lookup-extra ROOT` adds a lookup that may also return that root's train rows.
-  - `scripts/evaluate/design_from_spectrum.py`: Design a host from one target spectrum (report output).
-  - `scripts/generate/generate_parent.py`: Multi-worker dataset generator for the hexagonal parent; `--proposal` draws from an active-learning proposal, `--near NAME=COUNT ...` from the prior restricted to the neighbourhood of known materials (`realism.sample_near`), and `--index-start` gives new data sets disjoint draw indices.
-  - `scripts/generate/check_parent.py` & `report_parent.py`: Validation checks and cost/rejection reporting.
+  - **Build (`scripts/build/`)**:
+    - `train_inverse.py`: Two-head inverse model trainer (`--encoder`, `--input`, `--extra-conv`, `--pool`, `--amp-bypass`, `--embed`, `--seed`, `--max-draws`, `--extra-data`, `--add-data`, `--drop-pattern`, `--scale bandtop`, `--teacher` distillation).
+    - `train_pattern.py`, `train_autoencoder.py`, `train_judge.py`, `train_reranker.py`: Pattern classifier, denoising AE, forward `JudgeModel`, and flow-guided state re-ranker.
+    - `finetune_inverse.py`, `finetune_simulator.py`, `reward_tables.py`, `acquire_round.py`: Reward fine-tuning (phases 1 & 2) and active-learning round acquisition.
+    - `train_deconvolver.py`, `train_geometry.py`, `train_hamiltonian_flow.py`, `train_unified_fullband.py`: 3-stage structural pipeline (hexagonal half-band and unified full-band).
+    - `build_joint_cache.py`, `train_joint_flow.py`, `build_universal_cache.py`, `train_universal_flow.py`: Multi-source memory-mapped caches and classifier-free conditional flow matching trainers.
+  - **Evaluate (`scripts/evaluate/`)**:
+    - `compare_inverse.py`, `eval_inverse.py`, `eval_inverse_calibration.py`, `probe_latent.py`, `eval_pattern.py`, `eval_active_round.py`, `compare_reward.py`, `eval_closeness.py`, `eval_judge.py`, `eval_rule.py`, `design_from_spectrum.py`.
+    - `eval_structural_pipeline.py`, `eval_unified_fullband.py`: Statistical and fresh Caroli RGF evaluation for the 3-stage structural and unified full-band pipelines.
+    - `eval_joint_flow.py`, `eval_universal_flow.py`, `design_test_unseen_devices.py`, `design_test_property_recovery.py`, `ood_chain_test.py`, `case_study_ood_100.py`, `eval_100_graphene_configs.py`, `test_new_graphene_model_a.py`: Evaluation and out-of-universe/design-test suites for conditional flow matching.
+  - **Explore & Inference (`scripts/explore/`)**:
+    - `answer.py`, `answer_structural.py`, `campaign.py`, `per_target.py`: Surrogate-guided exploration and answer list generation.
+    - `infer_ribbon_flow.py`: Unified end-to-end classifier-free ribbon flow inference CLI.
+  - **Generate (`scripts/generate/`)**:
+    - `generate_parent.py`, `check_parent.py`, `report_parent.py`: Multi-worker hexagonal parent dataset generator (`--proposal`, `--near`, `--index-start`) and validation tools.
+    - `generate_unified_fullband.py`: Unified full-band hexagonal + tetragonal dataset generator.
 
 ---
 
-## 3. Data Generation Pipeline (`hexagonal_parent_v1`)
+## 3. Data Generation Pipelines
 
-The training set is generated under `$TRANSMISSION_DATA/_generated/hexagonal_parent_v1/`.
-
-### Prior & Constraints
-- **Site Types**: C (triangular), H (honeycomb), K (kagome). 7 discrete patterns: `C`, `H`, `K`, `C+H`, `C+K`, `H+K`, `C+H+K`.
+### Hexagonal Half-Band Parent (`hexagonal_parent_v1`)
+Stored under `$TRANSMISSION_DATA/_generated/hexagonal_parent_v1/`:
+- **Site Types**: C (triangular), H (honeycomb), K (kagome). 7 discrete patterns: `C`, `H`, `K`, `C+H`, `C+K`, `H+K`, `C+H+K` (156 lead-gauge states / 74 gauge-free physical families).
 - **Hopping Shells**: Identified strictly by `(type pair, distance)`.
 - **Edge & Width**: Zigzag and Armchair edges; ribbon widths $w \in [4, 22]$ cells; device lengths scaled to $\sim 2,000$ atoms.
 - **Disorder**: Random on-site shifts on active atoms with $V = 0.5\,s$.
-- **Rejection Rules**:
-  1. Invisible active type: Active site carries $< 1\%$ bulk band weight in $[0, 8.3]\,\text{eV}$.
-  2. Zero clean channels across the entire grid.
-  3. Fewer than 10 non-zero disordered channels after rounding.
-  - Rejection counts per step are in the `full_step*_report.json` files and `INV-FULL`.
+- **Rejection Rules**: (1) Invisible active type ($< 1\%$ bulk band weight in $[0, 8.3]\,\text{eV}$), (2) zero clean channels across the grid, (3) fewer than 10 non-zero disordered channels after rounding.
+- **Milestone Steps**: Steps 1–8 completed (600,000 draws total; `full_step1_report.json` to `full_step8_report.json`).
+- **Split Rule**: Strict seed split (`index % 20 < 18` train [540,000], `18` validation [30,000], `19` test [30,000]). **Never tune on test!**
 
-### Milestone Steps
-- **Steps 1–4 (Draws 0 to 299,999)**: Completed in 104 hours wall time on 22 workers. Generated baseline dataset for `model_v1`.
-- **Steps 5–7 (Draws 300,000 to 524,999)**: Completed and validated (Step 7 report committed in `6e2e6bd52`).
-- **Step 8 (Draws 525,000 to 599,999)**: Completed (`full_step8_report.json`).
-- **Split Rule**: Strict seed split (`index % 20 < 18` train [540,000 draws], `18` validation [30,000 draws], `19` test [30,000 draws]). **Never tune on test!**
+### Unified Full-Band Hexagonal + Tetragonal & Flow Caches
+- **Unified Full-Band (`unified_fullband`)**: Full-band (`[E_bot, E_top]`, 512-bin) simulation spanning hexagonal (`p6mm`, 7 patterns, 74 families) and tetragonal (`p4mm`: `{S, L, P}`, 5 patterns, 44 families), generated via `scripts/generate/generate_unified_fullband.py`.
+- **Multi-Source Flow Caches**: `scripts/build/build_joint_cache.py` (`derived/joint_flow_v1_cache/`) and `scripts/build/build_universal_cache.py` (`derived/universal_flow_v2_cache/`) unify stored parent and material-cloud datasets into memory-mapped arrays with strict configuration-seed splits for conditional flow matching.
 
 ---
 
@@ -110,30 +138,36 @@ The models and studies in order; what each one scored is recorded in [`LOGBOOK.m
 
 ### Experiments Since the Table Above
 
-Questions and where each run lives; the outcomes are in [`LOGBOOK.md`](../LOGBOOK.md) under the entry named.
+Questions and where each run lives; outcomes are recorded in [`LOGBOOK.md`](../LOGBOOK.md) under the entry named.
 
-| LOGBOOK entry | Question | Runs |
+| LOGBOOK entry | Question / Architecture | Runs |
 | :--- | :--- | :--- |
 | `INV-600K` | The reference recipe retrained on the full 600,000 draws. | `model_v2_depth_bandtop_600k` |
 | `INV-REWARD-1` | Does fine-tuning with a truth reward (label or physics cost) improve the classifier and flow? | `model_v3_reward_*`, `model_v3_more_ce`, `reward_sweep/` |
-| `INV-AL-0` | Set-up of the training-time active-learning loop: controls (training-seed spread, 450k learning-curve point) and the round-1 proposal. Phase-2 simulator-reward run stopped. | `model_v2_depth_bandtop_600k_seed1`, `_450k`, `active/` |
+| `INV-AL-0` | Set-up of the training-time active-learning loop: controls (training-seed spread, 450k learning-curve point) and the round-1 proposal. | `model_v2_depth_bandtop_600k_seed1`, `_450k`, `active/` |
 | `INV-EMBED` | Does a wider encoder output (832 or 256 instead of 128) help both heads? | `..._600k_embed832`, `..._600k_embed256` |
-| `INV-PATTERN-1` | Does a model trained on the lattice type alone (7 site-type patterns) identify it better than the full model's summed state probabilities? | `pattern_v1` |
-| `INV-PATTERN-2` | Does regularising that model (dropout, weight decay, label smoothing, input noise) change the answer? | `pattern_v2_*` |
-| `INV-NOCHK` | Does retraining without the C+H+K lattices help on the other six types, compared with masking C+H+K in the existing model? | `..._600k_nochk`, `nochk/` |
+| `INV-PATTERN-1`, `INV-PATTERN-2` | Lattice-type-only 7-way classifier and regularisation sweep (dropout, weight decay, label smoothing, input noise). | `pattern_v1`, `pattern_v2_*` |
+| `INV-NOCHK` | Retraining without C+H+K lattices vs. masking C+H+K in the existing model. | `..._600k_nochk`, `nochk/` |
+| `INV-GAP-CLOSE`, `INV-CLOSE`, `INV-REAL`, `INV-SCALE`, `INV-SCALE2`, `INV-NEAR`, `INV-NEAR-2` | Seed ensembling, modal medoid clustering, posterior-guided refinement, band-top scale coordinate, distillation, closeness scoreboards, realism criterion, and near-material data. | `ensemble_compare/`, `closeness/`, `closeness_known/`, `closeness_near/`, `scale/`, `near/` |
+| `INV-EXPLORE-1`, `INV-JUDGE-1` | Lookup + proposer + forward surrogate Judge (`arch="mlp"`) and active exploration campaigns on benchmark and future targets. | `judge_plain_seed*`, `judge_clean_seed*`, `explore/` |
+| `INV-FLOW-RR-1`, `INV-CONV52-1` | Flow-guided state re-ranker and `Conv52Pool1d` + `amp_bypass` encoder with 4-teacher distillation (`conv52distil`). | `flow_rerank/`, `model_v2_conv52_amp_600k_nochk_*`, `conv52_nochk/` |
+| `REVIEW-1` | Critical deconfounding audit (`basenocut_benchmark`) of exploration cut-offs and schedules. | `review/`, `explore/answers_basenocut_benchmark.npz` |
+| `INV-JUDGE-2` | Physical-eV + 1D-Conv FiLM forward surrogate (`JudgeModel(arch="physconv")`). | `judge_physconv_seed0`, `judge_physconv_seed1`, `judge_physconv/` |
+| `INV-STRUCT-1`, `INV-STRUCT-2` | Three-stage physics-factored structural pipeline (`StaircaseDeconvolver`, `GeometryModel` over 74 gauge-free families + ordinal width, `HamiltonianFlowModel`, `ConcentrationModel`) on hexagonal half-band spectra. | `structural_v1_120k/`, `structural_v1_600k/`, `legacy_conv52_all7_120k/` |
+| `INV-STRUCT-3`, `INV-STRUCT-3b` | Unified full-band (`[E_bot, E_top]`, 512-bin) 3-stage pipeline across hexagonal (`74` families) + tetragonal (`44` families) lattices with Mondrian split-conformal calibration. | `unified_fullband_120k/` |
+| `JOINT-FLOW-1`, `JOINT-FLOW-3`, `JOINT-FLOW-4` | Classifier-free 40D/42D conditional flow matching (`joint_flow.py`: Model A domain-agnostic with 32-zone dilated context, deformable 1D spectral queries, and dual log-linear widths vs. Model B physics-informed). | `joint_flow_pilot_20k/`, `joint_flow_v1/`, `joint_flow_v2/`, `joint_flow_v3/` |
+| `JOINT-FLOW-2` | Phase-2 universal lattice-agnostic 25D conditional flow matching (`universal_flow.py`) across multi-crystal and multi-orbital datasets. | `universal_flow_v2/` |
+| `DESIGN-1`, `DESIGN-2`, `DESIGN-3`, `CASE-OOD-100` | Design-by-inversion and out-of-universe test suites for the classifier-free device flow (unseen 2D ribbons, wide ribbons, 1D chains/ladders, and out-of-universe 2D nanoribbons). | `design_test_unseen_100/`, `design_test_wide_ribbons/`, `ood_chain_test/`, `case_study_ood_100/` |
 
 ---
 
 ## 5. Diagnostic Studies
 
 ### A. Candidate Clustering Review
-- [`docs/superpowers/plans/2026-10-28-model-v1-review.md`](superpowers/plans/2026-10-28-model-v1-review.md) traces how much
-  of the raw posterior samples' information reaches the candidate output of `candidates.py`, and lists the fixes.
+- [`docs/superpowers/plans/2026-10-28-model-v1-review.md`](superpowers/plans/2026-10-28-model-v1-review.md) traces how much of the raw posterior samples' information reaches the candidate output of `candidates.py`, and lists the fixes.
 
 ### B. Ergodic Hypothesis & Spatial Disorder (`ERGO-1` in `LOGBOOK.md`)
-- Correlation length and stationarity of spectrum fluctuations across atlas clouds (germanene, silicene, hBN, kagome),
-  and how much of the parent data's variance the defects' spatial arrangement carries. Study files in
-  `results/inverse_design/ergodic/`.
+- Correlation length and stationarity of spectrum fluctuations across atlas clouds (germanene, silicene, hBN, kagome), and how much of the parent data's variance the defects' spatial arrangement carries. Study files in `results/inverse_design/ergodic/`.
 
 ---
 
@@ -141,72 +175,82 @@ Questions and where each run lives; the outcomes are in [`LOGBOOK.md`](../LOGBOO
 
 ### Environment Setup
 ```bash
-export PYTHONPATH=src
-export TRANSMISSION_DATA=/run/media/shardul/storage/machine_learning/data
+pip install -e . --no-build-isolation --no-deps        # editable install (or export PYTHONPATH=src)
+export TRANSMISSION_DATA=/path/to/data                 # or a symlink called data/ in the repo root
 export OMP_NUM_THREADS=1
 ```
 
 ### Running Test Suite
 ```bash
-# Run all inverse design unit and regression tests (about 200 tests)
-TRANSMISSION_DATA=/run/media/shardul/storage/machine_learning/data python -m pytest tests/atlas/test_inverse_*.py -q
+# Run inverse design, structural pipeline, and flow-matching unit tests
+python -m pytest tests/atlas/test_inverse_*.py tests/tbribbon/test_tetragonal_and_fullband.py tests/test_joint_flow.py tests/test_universal_flow.py tests/test_ribbon_infer_cli.py -q
 ```
 
-### Evaluating or Comparing Models
+### Evaluating or Comparing Two-Head Models
 ```bash
-# Statistical comparison on 15,000 validation draws
+# Statistical comparison on validation draws
 python scripts/evaluate/compare_inverse.py \
     results/inverse_design/model_v2_depth \
     results/inverse_design/model_v2_depth_bandtop \
     --threads 8
-```
 
-### Lattice-Type Accuracy
-```bash
-# Lattice type (7 site-type patterns) of full and lattice-type-only models on the val split
+# Lattice-type accuracy (add --drop-pattern CHK to exclude C+H+K)
 python scripts/evaluate/eval_pattern.py --threads 16 --out results/inverse_design/pattern_v1/eval_pattern.json \
     results/inverse_design/model_v2_depth_bandtop_600k results/inverse_design/pattern_v1
 
-# The same without a lattice type (dropped from val, given no probability in every model)
-python scripts/evaluate/eval_pattern.py --threads 16 --drop-pattern CHK --out results/inverse_design/nochk/eval_pattern.json \
-    results/inverse_design/model_v2_depth_bandtop_600k results/inverse_design/model_v2_depth_bandtop_600k_nochk
-```
-
-### Spectrum Closeness of the Proposed Hosts
-```bash
-# 300 val targets, up to 5 hosts each, one simulation per host; lookup baseline + each model (resumable)
+# Spectrum-closeness scoreboard
 python scripts/evaluate/eval_closeness.py results/inverse_design/model_v2_depth_bandtop_600k \
     results/inverse_design/model_v2_depth_bandtop_600k_distil --jobs 20 --threads 8
 ```
 
 ### Training Variants
 ```bash
-# Reference recipe; add --embed N, --seed N, --drop-pattern CHK or --extra-data <root> as needed
+# Two-head reference recipe
 python scripts/build/train_inverse.py --input bandtop --extra-conv 1 --threads 16 --out results/inverse_design/<name>
 
-# Lattice-type-only classifier
-python scripts/build/train_pattern.py --threads 16 --out results/inverse_design/<name> [--dropout 0.3 --noise 0.05]
+# Unified full-band 3-stage structural pipeline
+python scripts/build/train_unified_fullband.py --help
+
+# Classifier-free joint / universal conditional flow matching
+python scripts/build/build_joint_cache.py --help
+python scripts/build/train_joint_flow.py --help
+python scripts/build/build_universal_cache.py --help
+python scripts/build/train_universal_flow.py --help
 ```
 
-### Running End-to-End Inverse Design
+### Running End-to-End Inference & Surrogate Exploration
 ```bash
-python -m shazam.inverse.design \
-    --target /path/to/target_spectrum.npy \
-    --model results/inverse_design/model_v2_depth_bandtop/model.pt \
+# Full RGF-verified report for one target spectrum (two-head model + JudgeModel)
+python scripts/evaluate/design_from_spectrum.py \
+    --target /path/to/target_T.npy \
+    --energies /path/to/energies_eV.npy \
+    --model results/inverse_design/model_v2_depth_bandtop_600k_distil_scale/model.pt \
+    --all-hosts \
+    --judge results/inverse_design/judge_physconv_seed0 \
+    --judge results/inverse_design/judge_physconv_seed1 \
     --out results/inverse_design/my_design_report.json
+
+# Fast simulator-free 5-candidate search (--refine-mode cov|grad|hybrid)
+python scripts/explore/answer.py \
+    results/inverse_design/judge_physconv_seed0 \
+    results/inverse_design/judge_physconv_seed1 \
+    --proposer results/inverse_design/model_v2_conv52_amp_600k_nochk_distil_scale \
+    --stratified --refine-mode hybrid --drop-pattern CHK \
+    --set benchmark --out results/inverse_design/explore/answers_hybrid_benchmark.npz
+
+# Unified classifier-free ribbon flow inference CLI
+python scripts/explore/infer_ribbon_flow.py --help
 ```
 
 ---
 
-## 7. Recent Upgrades & Open Priorities
+## 7. Architecture Milestones & Open Priorities
 
-1. **Completed: Posterior-to-Recreation Gap Closure (`INV-GAP-CLOSE`)**:
-   - **Candidate Extraction (`candidates.py`)**: Medoid selection restricted to modal lead-free family and modal width; active-slot 90% intervals computed strictly across active members (eliminating 0.0 point-mass contamination).
-   - **Posterior-Guided Refinement (`refine.py`, `design.py`)**: GP search scaled by posterior member covariance; internal proposals use a 5-channel smoothed objective ($k=5$) while the exact unsmoothed thresholds are kept for stopping and verdicts; adjacent width $w \pm 1$ fallback.
-   - **Seed Ensembling (`model.py`, `compare_reward.py`)**: `EnsembleInverseModel` averages softmax probabilities and partitions continuous flow integration; `compare_reward.py` scores it on the full validation split.
-2. **Dedicated Discrete Width Head**:
-   - Extract ribbon width $w \in [4, 22]$ from the continuous flow head into a dedicated 19-class classification head with ordinal smoothing.
-3. **Decouple Clean Host Flow from Defect Density**:
-   - Remove `log_c` from the Step-1 continuous flow vector, deferring concentration regression to Step 2 defect analysis.
-4. **Active Learning, Round 1**:
-   - The round-1 proposal is written (`results/inverse_design/active/cells_round1.json`); generating its 50,000 draws is on hold until approved. Run with `results/inverse_design/active/run_round1.sh`.
+1. **Completed — Posterior-to-Recreation Gap Closure (`INV-GAP-CLOSE`)**:
+   - Modal family/width medoid selection and active-slot 90% intervals (`candidates.py`), posterior-guided smoothed refinement with $w \pm 1$ fallback (`refine.py`, `design.py`), and `EnsembleInverseModel` seed ensembling (`model.py`).
+2. **Completed — Dedicated Discrete Width Head & Decoupled Concentration (`INV-STRUCT-1..3b`)**:
+   - Ribbon width extracted into a family-conditioned heteroscedastic ordinal head (`GeometryModel`), and defect concentration decoupled into `ConcentrationModel` with Mondrian split-conformal intervals, extended to unified full-band hexagonal + tetragonal spectra.
+3. **Completed — Classifier-Free Conditional Flow Matching (`JOINT-FLOW-1..4`)**:
+   - Joint 40D/42D device flow (`joint_flow.py`) and lattice-agnostic 25D universal flow (`universal_flow.py`) trained on unified multi-source caches, with unified CLI (`scripts/explore/infer_ribbon_flow.py`).
+4. **On Hold — Active Learning, Round 1**:
+   - The round-1 proposal is written (`results/inverse_design/active/cells_round1.json`); generating its 50,000 draws is on hold (`results/inverse_design/active/run_round1.sh`).

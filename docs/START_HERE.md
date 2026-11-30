@@ -11,7 +11,7 @@ the inverse problem: from one transmission spectrum T(E), read the ribbon's mate
 | To read the data with plain NumPy | [`reading-cloud-data.md`](reading-cloud-data.md) |
 | To simulate a ribbon | `src/tbribbon/` (engine), run with `scripts/generate/generate_clouds.py` |
 | To identify a spectrum | `src/atlaslib/` (`Atlas`, ensemble `lookup`), built by `scripts/build/`, scored by `scripts/evaluate/` |
-| Inverse design (continuous host) | [`INVERSE_DESIGN_REPORT.md`](INVERSE_DESIGN_REPORT.md), code in `src/shazam/inverse/`, results in `results/inverse_design/` |
+| Inverse design & flow matching | [`INVERSE_DESIGN_REPORT.md`](INVERSE_DESIGN_REPORT.md), code in `src/shazam/inverse/`, runs in `results/inverse_design/` |
 | The older 7/9-AGNR models | `scripts/experiments/agnr/` and `results/agnr/` |
 | A number from the logbook | `results/<same path the logbook gives under notebooks/>`; `docs/path_map.csv` maps every moved file |
 | One material's model and data | `docs/materials/<material>/README.md` |
@@ -20,19 +20,19 @@ the inverse problem: from one transmission spectrum T(E), read the ribbon's mate
 ## Folders
 
 ```
-src/         importable code: tbribbon, atlaslib, shazam, agnr, paths
-scripts/     generate/ (simulate, leads), build/ (atlas, lookup, autoencoder, inverse models), evaluate/, experiments/ (studies),
-             report/ (figures), data/ (organise, index)
+src/         importable code: tbribbon (hexagonal & tetragonal engines), atlaslib, shazam (incl. inverse/), agnr, paths
+scripts/     generate/ (simulate, leads), build/ (atlas, lookup, autoencoder, inverse, structural & flow models),
+             evaluate/, explore/ (surrogate search, flow inference CLI), experiments/ (studies), report/ (figures), data/
 notebooks/   Jupyter notebooks only
 results/     what the scripts write: metrics, logs, figures, checkpoints
-tests/       pytest (about 400 tests, 3 minutes)
+tests/       pytest suite (tbribbon, atlaslib, inverse design, structural pipeline, flow models)
 ```
 
 ## Run something
 
 ```bash
-export PYTHONPATH=src
-export TRANSMISSION_DATA=/path/to/data      # or a symlink called data/ in the repo root
+pip install -e . --no-build-isolation --no-deps        # editable install (or export PYTHONPATH=src)
+export TRANSMISSION_DATA=/path/to/data                 # or a symlink called data/ in the repo root
 python -m pytest -q
 python scripts/generate/generate_clouds.py --help
 ```
@@ -62,5 +62,5 @@ spectra, seeds = store.read_cloud("hbn/armchair/N10", 0.01)     # density 1%
   `graphene-ideal/armchair/N13`) carry 20 extra densities from the `conc_v2` sweep. `CloudStore` hides them by default so a
   catalogue still has the 4 densities it was defined with; `CloudStore(root, extra=True)` shows all 24.
 * `triangular/armchair/N4` and `triangular/zigzag/N4` have a clean spectrum only.
-* `src/agnr/hamiltonian.py` (formerly `agnr.py`) refers to an undefined `g21` in one function. It predates the reorganisation
-  and nothing in the tests calls it.
+* `src/agnr/hamiltonian.py` (formerly `agnr.py`) is the legacy AGNR helper module; pass precomputed lead surface Green's
+  functions via `leads=...` if calling `infinite()` or `device_transmission()`.
