@@ -53,10 +53,11 @@ The codebase covers two parent-lattice families—hexagonal (`p6mm`, 7 site-type
 - **Two-head inverse model & surrogate exploration** (`model.py`, `judge.py`, `explore.py`): a discrete state classifier paired with a continuous parameter flow, a fast `physconv` forward surrogate (`JudgeModel`), and RGF verification/refinement.
 - **Three-stage physics-factored structural pipeline** (`deconvolver.py`, `geometry_model.py`, `hamiltonian_flow.py`, `unified_models.py`): clean-staircase deconvolution, gauge-free family + ordinal width classification, pure-Hamiltonian flow, and decoupled concentration estimation on half-band and unified full-band spectra.
 - **Classifier-free conditional flow matching** (`joint_flow.py`, `universal_flow.py`, `ribbon_infer.py`): end-to-end continuous flow matching over joint device geometry, tight-binding parameters, and disorder density, plus a lattice-agnostic spectral-moment flow.
+- **Local phase-space exploration & 2D misfit bowls** (`misfit_bowl.py`, `scripts/explore/misfit_bowl.py`): signed radial physical-eV coordinates, quadratic curvature fitting, water-level depth cutoffs, and seed-noise-calibrated Boltzmann material counts around candidate tight-binding hosts.
 
 As a headline reference, the classifier-free joint flow model (`joint_flow_v3`) recovers exact integer ribbon width on 72.7% of held-out full-band hexagonal and tetragonal devices (95.0% within ±1 atom) in ~15 ms per query.
 
-Architecture, scripts, and run indices live in [`docs/INVERSE_DESIGN_REPORT.md`](docs/INVERSE_DESIGN_REPORT.md) and [`results/inverse_design/README.md`](results/inverse_design/README.md).
+Architecture, scripts, run indices, and the research backlog live in [`docs/INVERSE_DESIGN_REPORT.md`](docs/INVERSE_DESIGN_REPORT.md), [`results/inverse_design/README.md`](results/inverse_design/README.md), and [`WORK_TO_BE_DONE.md`](WORK_TO_BE_DONE.md).
 
 ## Key findings
 
@@ -79,14 +80,15 @@ Architecture, scripts, and run indices live in [`docs/INVERSE_DESIGN_REPORT.md`]
 ```
 src/tbribbon/       tight-binding engine: lattices, hexagonal & tetragonal parents, leads, transport, disorder, materials, data generation
 src/atlaslib/       Shazam core: input spec, cloud store, atlas, ensemble lookup, conformal intervals
-src/shazam/         autoencoder data, evaluation helpers, concentration (stage 3), meaning-embedding, and inverse/ (inverse design, structural pipeline, flow matching)
+src/shazam/         autoencoder data, evaluation helpers, concentration (stage 3), meaning-embedding, and inverse/ (inverse design, structural pipeline, flow matching, misfit bowls)
 src/agnr/           graphene armchair physics library (agnr_lib.py) and the Hamiltonian module
 src/paths.py        the one place that knows where data, archives and results live
 scripts/            runnable entry points, by job: generate/ build/ evaluate/ explore/ experiments/ report/ data/
-notebooks/          Jupyter notebooks only
+notebooks/          Jupyter notebooks (agnr/, inverse_design/, ...)
 results/            metrics, logs, figures and checkpoints the scripts write (same layout the old notebooks/ had)
 docs/               START_HERE.md, INVERSE_DESIGN_REPORT.md, one README per material, the report, model write-ups
 tests/              pytest suite
+WORK_TO_BE_DONE.md  living roadmap for local phase-space exploration, physical realizability and future Hamiltonians
 LOGBOOK.md          every build, result and bug (source of truth)
 ```
 
@@ -107,6 +109,7 @@ python scripts/build/build_lookup.py                   # build the ensemble look
 python scripts/evaluate/eval_lookup.py                 # evaluate it
 python scripts/build/train_ae.py --latent 64           # train the all-ribbons autoencoder
 python scripts/explore/infer_ribbon_flow.py --help     # run classifier-free flow inference
+python scripts/explore/misfit_bowl.py --help           # explore local 2D misfit bowls around a host
 ```
 
 Generated data lives outside git, in the folder `TRANSMISSION_DATA` points to (about 11 GB). Its layout, file formats and
@@ -116,6 +119,7 @@ the list of 342 ribbons are in `data/README.md` and `data/INDEX.csv`; the genera
 ## More
 
 - [`docs/INVERSE_DESIGN_REPORT.md`](docs/INVERSE_DESIGN_REPORT.md): inverse design architecture, modules, scripts and experiment index.
+- [`WORK_TO_BE_DONE.md`](WORK_TO_BE_DONE.md): roadmap for phase-space exploration, intrinsic realizability and future physical degrees of freedom.
 - [`LOGBOOK.md`](LOGBOOK.md): all builds, numbers and bug fixes.
 - [`docs/report/`](docs/report/): the interactive report and its figure scripts.
 - [`docs/agnr-models.md`](docs/agnr-models.md): the earlier 7/9-AGNR models (PINN, transformer, XGBoost), defect reconstruction, the inference agent and the benchmark tables.

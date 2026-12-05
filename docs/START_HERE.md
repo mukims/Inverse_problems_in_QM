@@ -11,7 +11,7 @@ the inverse problem: from one transmission spectrum T(E), read the ribbon's mate
 | To read the data with plain NumPy | [`reading-cloud-data.md`](reading-cloud-data.md) |
 | To simulate a ribbon | `src/tbribbon/` (engine), run with `scripts/generate/generate_clouds.py` |
 | To identify a spectrum | `src/atlaslib/` (`Atlas`, ensemble `lookup`), built by `scripts/build/`, scored by `scripts/evaluate/` |
-| Inverse design & flow matching | [`INVERSE_DESIGN_REPORT.md`](INVERSE_DESIGN_REPORT.md), code in `src/shazam/inverse/`, runs in `results/inverse_design/` |
+| Inverse design, flow matching & misfit bowls | [`INVERSE_DESIGN_REPORT.md`](INVERSE_DESIGN_REPORT.md), roadmap in [`../WORK_TO_BE_DONE.md`](../WORK_TO_BE_DONE.md), code in `src/shazam/inverse/`, runs in `results/inverse_design/` |
 | The older 7/9-AGNR models | `scripts/experiments/agnr/` and `results/agnr/` |
 | A number from the logbook | `results/<same path the logbook gives under notebooks/>`; `docs/path_map.csv` maps every moved file |
 | One material's model and data | `docs/materials/<material>/README.md` |
@@ -22,10 +22,11 @@ the inverse problem: from one transmission spectrum T(E), read the ribbon's mate
 ```
 src/         importable code: tbribbon (hexagonal & tetragonal engines), atlaslib, shazam (incl. inverse/), agnr, paths
 scripts/     generate/ (simulate, leads), build/ (atlas, lookup, autoencoder, inverse, structural & flow models),
-             evaluate/, explore/ (surrogate search, flow inference CLI), experiments/ (studies), report/ (figures), data/
-notebooks/   Jupyter notebooks only
+             evaluate/, explore/ (surrogate search, flow inference CLI, 2D misfit bowls), experiments/ (studies),
+             report/ (figures, DB export), data/
+notebooks/   Jupyter notebooks (agnr/, inverse_design/, ...)
 results/     what the scripts write: metrics, logs, figures, checkpoints
-tests/       pytest suite (tbribbon, atlaslib, inverse design, structural pipeline, flow models)
+tests/       pytest suite (tbribbon, atlaslib, inverse design, structural pipeline, flow models, misfit bowls)
 ```
 
 ## Run something
