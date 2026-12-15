@@ -1,13 +1,13 @@
 # Inverse Design Knowledge Base
 
-**Last Updated:** December 2026  
+**Last Updated:** December 15, 2026  
 **Active Branch:** `feat/misfit-bowl`  
 **Design Reference:** [`docs/superpowers/specs/2026-10-23-inverse-design-design.md`](superpowers/specs/2026-10-23-inverse-design-design.md)  
 **Detailed Review:** [`docs/superpowers/plans/2026-10-28-model-v1-review.md`](superpowers/plans/2026-10-28-model-v1-review.md)  
 **Interactive Explainer:** [`docs/inverse_design_explainer.html`](inverse_design_explainer.html)  
 **Later Designs:** [`reward fine-tuning`](superpowers/specs/2026-11-04-reward-finetuning-design.md), [`active learning`](superpowers/specs/2026-11-04-active-learning-design.md), [`exploration & judge`](superpowers/specs/2026-11-13-exploration-judge-design.md), [`learning during exploration`](superpowers/specs/2026-11-14-learning-during-exploration-design.md)  
 **Roadmap & Backlog:** [`WORK_TO_BE_DONE.md`](../WORK_TO_BE_DONE.md)  
-**Outcomes of every run:** [`LOGBOOK.md`](../LOGBOOK.md) (entries `INV-*`, `REVIEW-1`, `BASENOCUT`, `JOINT-FLOW-*`, `GRAPHENE-100`, `DESIGN-*`, `CASE-OOD-100`, `MISFIT-BOWL`)  
+**Outcomes of every run:** [`LOGBOOK.md`](../LOGBOOK.md) (entries `INV-*`, `REVIEW-1`, `BASENOCUT`, `JOINT-FLOW-*`, `GRAPHENE-100`, `DESIGN-*`, `CASE-OOD-100`, `MISFIT-BOWL`, `UNIFIED-FB-V2-*`, `UNIFIED-FULLBAND-V2`, `UNIFIED-WINDOW-PM2EV-32K`, `UNIFIED-OOD-WIDTHS-100PERFAM`, `JOINT-FLOW-OOD-WIDTHS-11800`)  
 
 ---
 
@@ -21,9 +21,9 @@ Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unkn
    - Takes a target disordered transmission spectrum $T(E)$ on 416 energy channels ($E \in [0, 8.3]\,\text{eV}$, $\Delta E = 0.02\,\text{eV}$, InputSpec v4).
    - Predicts discrete lattice/edge state (156 states) and continuous tight-binding parameters (hoppings, on-site potentials, ribbon width $w \in [4, 22]$, defect concentration $c$).
    - Clusters 1,000 posterior samples into up to 5 candidate hosts (`candidates.py`), screens candidates with the fast forward surrogate (`judge.py`, `explore.py`), verifies with recursive Green's functions (`verify.py`, `refine.py`), and updates probabilities (`posterior.py`).
-2. **Three-Stage Physics-Factored Structural Pipeline (`StructuralPipeline`, `unified_models.py`)**:
+2. **Three-Stage Physics-Factored Structural Pipeline (`StructuralPipeline`, `unified_models.py`, `fullband_data.py`)**:
    - Exploits Landauer factorisation $T(E) = C(E) \cdot \bar{\tau}(E)$ in three stages: Stage 0 clean-staircase deconvolution (`deconvolver.py`), Stage 1 gauge-free family + heteroscedastic ordinal width classification (`geometry_model.py`), and Stages 2–3 pure-Hamiltonian flow + decoupled concentration regression (`hamiltonian_flow.py`).
-   - Extended in `unified_models.py` / `unified_codec.py` to full-band (`[E_bot, E_top]`, 512-bin) spectra spanning all 12 patterns / 118 gauge-free families across hexagonal (`74` families) and tetragonal (`44` families) lattices.
+   - Extended in `unified_models.py` / `unified_codec.py` / `fullband_data.py` to full-band (`[E_bot, E_top]`, 512-bin) spectra spanning all 12 patterns / 118 gauge-free families across hexagonal (`74` families) and tetragonal (`44` families) lattices, supporting both `v1` (`w ∈ [4, 22]`) and `v2` (`w ∈ [4, 50]`, fixed `L = 100` unit cells, `CAP_G0_V2 = 320.0`, exact realized defect concentration, conditional multi-orbital `train_only` enrichment with Stage-1 pattern inverse-propensity weighting), plus fixed censored experimental windows (`[-2.0, +2.0] eV` via anti-leakage PCHIP resampling).
 3. **Classifier-Free Conditional Flow Matching (`joint_flow.py`, `universal_flow.py`, `ribbon_infer.py`)**:
    - Directly models the joint continuous distribution over crystal frame, Wyckoff pattern, ribbon width, tight-binding parameters, and disorder concentration (`joint_flow.py`, 40D/42D codec) without a discrete state bottleneck.
    - Companion lattice-agnostic 25D spectral-moment flow (`universal_flow.py`) covers multi-crystal and multi-orbital devices; `ribbon_infer.py` chains inference, candidate screening, and optional RGF verification.
@@ -69,7 +69,7 @@ Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unkn
 | **`hamiltonian_flow.py`** | [`src/shazam/inverse/hamiltonian_flow.py`](../src/shazam/inverse/hamiltonian_flow.py) | Stages 2 & 3: AdaLN-Zero pure-Hamiltonian flow (`HamiltonianFlowModel`) and decoupled concentration regressor (`ConcentrationModel`) with conformal intervals. |
 | **`structural_pipeline.py`** | [`src/shazam/inverse/structural_pipeline.py`](../src/shazam/inverse/structural_pipeline.py) | End-to-end 3-Stage Structural & Hamiltonian Inverse Pipeline (`StructuralPipeline`) and evaluation helpers. |
 | **`unified_codec.py`** | [`src/shazam/inverse/unified_codec.py`](../src/shazam/inverse/unified_codec.py) | Unified gauge-free codec spanning 6-fold Hexagonal (`74` families) and 4-fold Tetragonal (`44` families) across 12 Wyckoff patterns. |
-| **`unified_models.py`** | [`src/shazam/inverse/unified_models.py`](../src/shazam/inverse/unified_models.py) | Unified full-band (`[E_bot, E_top]`, 512-bin) 3-Stage Structural & Hamiltonian Inverse Models + Judge. |
+| **`unified_models.py`** | [`src/shazam/inverse/unified_models.py`](../src/shazam/inverse/unified_models.py) | Unified full-band & fixed-window (512-bin) 3-Stage Structural & Hamiltonian Inverse Models (`UnifiedGeometryModel` with configurable `width_min..width_max` and pattern IPW loss, `UnifiedHamiltonianFlowModel`, `UnifiedConcentrationModel`, `UnifiedJudgeModel`, `UnifiedStructuralPipeline` with `manifest.json` `v1`/`v2` auto-detection). |
 | **`joint_codec.py`** | [`src/shazam/inverse/joint_codec.py`](../src/shazam/inverse/joint_codec.py) | Classifier-free 40D (and 42D dual log-linear width) joint device codec and window-aware spectral preprocessor. |
 | **`joint_dataset.py`** | [`src/shazam/inverse/joint_dataset.py`](../src/shazam/inverse/joint_dataset.py) | Multi-source ribbon dataset unifier, memory-mapped cache builder, and stratified sampler. |
 | **`joint_flow.py`** | [`src/shazam/inverse/joint_flow.py`](../src/shazam/inverse/joint_flow.py) | Classifier-free conditional flow matching (`JointDeviceFlow`: domain-agnostic Model A with 32-zone dilated context + deformable 1D spectral queries, and physics-informed Model B). |
@@ -84,7 +84,7 @@ Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unkn
   - `parent.py` & `parent_prior.py`: Hexagonal (`p6mm`) parent Hamiltonian builder and prior spanning site types C (centre), H (honeycomb A/B), and K (kagome midpoints).
   - `parent_data.py`: Half-band simulation and preprocessing transforms (`to_input_linear`, `to_input_bandtop`, `pristine_target_bandtop`).
   - `tetragonal.py` & `tetragonal_prior.py`: 4-fold tetragonal (`p4mm`) parent tight-binding ribbon engine and prior (`{S, L, P}` Wyckoff orbits, 5 patterns, 44 gauge-free families).
-  - `fullband_data.py`: Full-band (`[E_bot, E_top]`, 512-bin) simulation and strict label-free input preprocessing.
+  - `fullband_data.py`: Full-band (`[E_bot, E_top]`, 512-bin) simulation, accelerated exact Caroli RGF (`fast_caroli_spectrum`: subspace Sancho–Rubio decimation, rank-$r$ Woodbury updates, Cholesky causality certificates, open-channel propagation, adaptive supercell Dyson condensation, and localization early-exit), `v1`/`v2` shard loaders (`train_only` shard routing), and strict label-free full-band & PCHIP fixed-window (`to_input_fixed_window`, `pristine_target_fixed_window`) preprocessing.
   - `bloch_torch.py`: Batched, differentiable 1D Bloch band solver for hexagonal parent ribbons in PyTorch.
   - `leads.py` & `transport.py`: Causal decimation with `LeadCache` energy-shift retries (`1j * 1e-9`) preventing Sancho-Rubio NaNs.
 - **Execution Scripts (`scripts/`) & Notebooks (`notebooks/`)**:
@@ -92,19 +92,22 @@ Earlier stages of the project (Shazam, `src/atlaslib/lookup.py`) matched an unkn
     - `train_inverse.py`: Two-head inverse model trainer (`--encoder`, `--input`, `--extra-conv`, `--pool`, `--amp-bypass`, `--embed`, `--seed`, `--max-draws`, `--extra-data`, `--add-data`, `--drop-pattern`, `--scale bandtop`, `--teacher` distillation).
     - `train_pattern.py`, `train_autoencoder.py`, `train_judge.py`, `train_reranker.py`: Pattern classifier, denoising AE, forward `JudgeModel`, and flow-guided state re-ranker.
     - `finetune_inverse.py`, `finetune_simulator.py`, `reward_tables.py`, `estimate_m0.py`, `acquire_round.py`: Reward fine-tuning (phases 1 & 2), seed-noise floor estimation, and active-learning round acquisition.
-    - `train_deconvolver.py`, `train_geometry.py`, `train_hamiltonian_flow.py`, `train_unified_fullband.py`: 3-stage structural pipeline (hexagonal half-band and unified full-band).
+    - `train_deconvolver.py`, `train_geometry.py`, `train_hamiltonian_flow.py`, `train_unified_fullband.py`: 3-stage structural pipeline (hexagonal half-band and unified full-band / fixed-window `v1` & `v2`, including `stage1_pattern_ipw` for enriched corpora).
     - `build_joint_cache.py`, `train_joint_flow.py`, `build_universal_cache.py`, `train_universal_flow.py`: Multi-source memory-mapped caches and classifier-free conditional flow matching trainers.
   - **Evaluate (`scripts/evaluate/`)**:
     - `compare_inverse.py`, `eval_inverse.py`, `eval_inverse_calibration.py`, `probe_latent.py`, `eval_pattern.py`, `eval_active_round.py`, `compare_reward.py`, `eval_closeness.py`, `eval_judge.py`, `eval_rule.py`, `design_from_spectrum.py`.
-    - `eval_structural_pipeline.py` (`--split {val,test}`), `eval_unified_fullband.py`: Statistical and fresh Caroli RGF evaluation for the 3-stage structural and unified full-band pipelines.
+    - `eval_structural_pipeline.py` (`--split {val,test}`), `eval_unified_fullband.py` (`--split {val,test}`, spawn-isolated RGF verification): Statistical and fresh Caroli RGF evaluation for the 3-stage structural, unified full-band `v1`/`v2`, and fixed censored-window pipelines.
+    - `eval_ood_widths_3models.py`, `eval_ood_widths_flow_only.py`: Out-of-support ribbon-width (`w ∈ {2, 3} ∪ [51, 64]`) benchmarks across 118 families for 3-stage structural models and classifier-free 40D joint device flows.
     - `eval_joint_flow.py`, `eval_universal_flow.py`, `design_test_unseen_devices.py`, `design_test_property_recovery.py`, `ood_chain_test.py`, `case_study_ood_100.py`, `eval_100_graphene_configs.py`, `test_new_graphene_model_a.py`: Evaluation and out-of-universe/design-test suites for conditional flow matching.
   - **Explore & Inference (`scripts/explore/`)**:
     - `answer.py`, `answer_structural.py`, `campaign.py`, `per_target.py`: Surrogate-guided exploration and answer list generation.
     - `infer_ribbon_flow.py`: Unified end-to-end classifier-free ribbon flow inference CLI.
     - `misfit_bowl.py`: Local 2D misfit-bowl explorer (`--val-row`, `--named`, `--random-mixed`, `--mode auto|judge|rgf`, `--tau-mult`, `--delta-m`).
-  - **Generate (`scripts/generate/`)**:
+  - **Generate & Data Processing (`scripts/generate/`, `scripts/data/`)**:
     - `generate_parent.py`, `check_parent.py`, `repair_parent.py`, `report_parent.py`: Multi-worker hexagonal parent dataset generator (`--proposal`, `--near`, `--index-start`), repair, and validation tools.
-    - `generate_unified_fullband.py`: Unified full-band hexagonal + tetragonal dataset generator.
+    - `generate_unified_fullband.py`: Unified full-band hexagonal + tetragonal dataset generator (`v1` and `v2`, supporting `--enrich-multiorb` conditional multi-orbital `train_only` shards and `--shard-ids`).
+    - `generate_ood_widths_100perfam.py`: Out-of-support width generator (`100` devices per family across all `118` families at narrow `w ∈ {2, 3}` and wide `w ∈ [51, 64]`).
+    - `scripts/data/slice_unified_window.py`: Slices `unified_fullband_v2` onto a fixed experimental energy window (`E ∈ [-2.0, +2.0] eV`) using anti-leakage shape-preserving PCHIP resampling and conducting-channel observability filtering.
   - **Report & Walkthroughs (`scripts/report/`, `notebooks/inverse_design/`)**:
     - `export_design_test_db.py`, `design_test_param_sensitivity.py`, `build_design_test_viewer_data.py`: SQLite/CSV database and sensitivity exports for the 100-unseen-device design test.
     - `fig5_unified_fullband.py`, `fig7_joint_flow.py`, `fig8_graphene_100_stats.py`, `fig_design_test.py`, `fig_design_wide_ribbons.py`, `fig_ood_chain_test.py`, `fig_case_study_ood_100.py`, `fig_kekule_explainer.py`, `fig_schematics_sec2.py`, `fig_stage1_schematic.py`: Figure generation scripts.
@@ -124,8 +127,11 @@ Stored under `$TRANSMISSION_DATA/_generated/hexagonal_parent_v1/`:
 - **Milestone Steps**: Steps 1–8 completed (600,000 draws total; `full_step1_report.json` to `full_step8_report.json`).
 - **Split Rule**: Strict seed split (`index % 20 < 18` train [540,000], `18` validation [30,000], `19` test [30,000]). **Never tune on test!**
 
-### Unified Full-Band Hexagonal + Tetragonal & Flow Caches
-- **Unified Full-Band (`unified_fullband`)**: Full-band (`[E_bot, E_top]`, 512-bin) simulation spanning hexagonal (`p6mm`, 7 patterns, 74 families) and tetragonal (`p4mm`: `{S, L, P}`, 5 patterns, 44 families), generated via `scripts/generate/generate_unified_fullband.py`.
+### Unified Full-Band Hexagonal + Tetragonal (`v1`, `v2`), Censored Windows, OOD Widths & Flow Caches
+- **Unified Full-Band `v1` (`unified_fullband_v1`)**: Full-band (`[E_bot, E_top]`, 512-bin) simulation spanning hexagonal (`p6mm`, 7 patterns, 74 families) and tetragonal (`p4mm`: `{S, L, P}`, 5 patterns, 44 families = 118 gauge-free families) at widths $w \in [4, 22]$ and $\sim 2,000$-atom variable cell lengths.
+- **Unified Full-Band `v2` (`unified_fullband_v2`)**: Fixed `n_cells = 100` unit cells across all 118 families, extended widths $w \in [4, 50]$ (`5,546` `(family, width)` geometries), raised conductance ceiling `CAP_G0_V2 = 320.0`, optical-depth-calibrated log-uniform $c \in [0.001, 0.05]$ storing exact realized `density = n_imp / active_atoms`, accelerated exact Caroli RGF (`fast_caroli_spectrum`), orthogonal `index % 20` split with `50/50` Hex/Tet parity, and optional `--enrich-multiorb` conditional multi-orbital `train_only` shards (`HK, CK, CH, CHK, SL, SLP` excluded from `iid_train`, `val`, and locked `test`).
+- **Fixed Censored Window (`unified_window_pm2ev_v2`)**: Derived from `unified_fullband_v2` via `scripts/data/slice_unified_window.py` onto $E \in [-2.0, +2.0]\,\text{eV}$ (`512` bins) using monotone shape-preserving PCHIP resampling (`to_input_fixed_window`) and active conducting-channel observability filtering.
+- **Out-of-Support Width Suite (`unified_ood_widths_100perfam`)**: Generated via `scripts/generate/generate_ood_widths_100perfam.py` across all 118 families (`100` devices per family at unseen narrow widths $w \in \{2, 3\}$ and unseen wide widths $w \in [51, 64]$, strictly disjoint from both `v1` and `v2` width grids, with disorder seeds $\ge 8,000,000$).
 - **Multi-Source Flow Caches**: `scripts/build/build_joint_cache.py` (`derived/joint_flow_v1_cache/`) and `scripts/build/build_universal_cache.py` (`derived/universal_flow_v2_cache/`) unify stored parent and material-cloud datasets into memory-mapped arrays with strict configuration-seed splits for conditional flow matching.
 
 ---
@@ -169,6 +175,9 @@ Questions and where each run lives; outcomes are recorded in [`LOGBOOK.md`](../L
 | `GRAPHENE-100` | Single-trace mesoscopic tomography and statistical cohort benchmarks on graphene nanoribbons (`eval_100_graphene_configs.py`, `test_new_graphene_model_a.py`). | `new_graphene_model_a_test/` |
 | `DESIGN-1`, `DESIGN-2`, `DESIGN-3`, `CASE-OOD-100` | Design-by-inversion and out-of-universe test suites for the classifier-free device flow (unseen 2D ribbons + SQLite/CSV database export, wide ribbons, 1D chains/ladders, and out-of-universe 2D nanoribbons). | `design_test_unseen_100/`, `design_test_wide_ribbons/`, `ood_chain_test/`, `case_study_ood_100/` |
 | `MISFIT-BOWL` | Local 2D phase-space misfit bowls, piecewise parabolic curvature $\kappa$, water-level depth cutoffs, and seed-noise-calibrated Boltzmann material counts (`misfit_bowl.py`). | `misfit_bowl/` |
+| `UNIFIED-FB-V2-PILOT-20K`, `UNIFIED-FB-V2-MULTIORB-32K`, `UNIFIED-FULLBAND-V2` | Fixed-length (`L = 100` cells), wide-ribbon (`w ∈ [4, 50]`, `CAP_G0_V2 = 320.0`), optical-depth-calibrated unified full-band `v2` dataset via accelerated exact Caroli RGF (`fast_caroli_spectrum`), targeted multi-orbital `train_only` enrichment shards, Stage-1 pattern inverse-propensity weighting (`stage1_pattern_ipw`), and single-touch locked `test` evaluation. | `unified_fullband_v2_pilot_20k/`, `unified_fullband_v2_multiorb_32k/` |
+| `UNIFIED-WINDOW-PM2EV-32K` | Structural, Hamiltonian, and disorder identifiability under a fixed censored observation window (`E ∈ [-2.0, +2.0] eV`) using anti-leakage shape-preserving PCHIP resampling (`slice_unified_window.py`) and fresh `[-2, +2] eV` Caroli RGF verification. | `unified_window_pm2ev_v2_32k/` |
+| `UNIFIED-OOD-WIDTHS-100PERFAM`, `JOINT-FLOW-OOD-WIDTHS-11800` | Out-of-support ribbon-width benchmark (`100` devices per family across all `118` families at `w ∈ {2, 3} ∪ [51, 64]`) comparing `v1`/`v2`/censored-window 3-stage structural pipelines (`eval_ood_widths_3models.py`) and pure classifier-free 40D joint device flows (`eval_ood_widths_flow_only.py`). | `ood_widths_100perfam_comparison/` |
 
 ---
 
@@ -219,8 +228,16 @@ python scripts/evaluate/eval_closeness.py results/inverse_design/model_v2_depth_
 # Two-head reference recipe
 python scripts/build/train_inverse.py --input bandtop --extra-conv 1 --threads 16 --out results/inverse_design/<name>
 
-# Unified full-band 3-stage structural pipeline
+# Unified full-band (v1 & v2) and censored-window 3-stage structural pipeline
+python scripts/generate/generate_unified_fullband.py --help
+python scripts/data/slice_unified_window.py --help
 python scripts/build/train_unified_fullband.py --help
+python scripts/evaluate/eval_unified_fullband.py --help
+
+# Out-of-support ribbon-width generation and structural vs. flow benchmarks
+python scripts/generate/generate_ood_widths_100perfam.py --help
+python scripts/evaluate/eval_ood_widths_3models.py --help
+python scripts/evaluate/eval_ood_widths_flow_only.py --help
 
 # Classifier-free joint / universal conditional flow matching
 python scripts/build/build_joint_cache.py --help
@@ -275,6 +292,8 @@ python scripts/explore/misfit_bowl.py \
    - Joint 40D/42D device flow (`joint_flow.py`) and lattice-agnostic 25D universal flow (`universal_flow.py`) trained on unified multi-source caches, with unified CLI (`scripts/explore/infer_ribbon_flow.py`).
 4. **Completed — Local 2D Misfit Bowls & Boltzmann Material Selection (`MISFIT-BOWL`)**:
    - Signed radial physical-eV coordinates, piecewise parabolic curvature fitting, water-level cutoffs, and seed-noise-calibrated Boltzmann participation counts (`src/shazam/inverse/misfit_bowl.py`, `scripts/explore/misfit_bowl.py`).
-5. **Open Roadmap (`WORK_TO_BE_DONE.md`) & Active Learning (On Hold)**:
-   - Next phase-space and realizability items—local Jacobian $J^\top J$ sloppy-vs.-stiff analysis, weak-shell pruning, intrinsic Slater–Koster / thermal realizability filters, and Peierls flux / electrostatic gate knobs—are tracked in [`WORK_TO_BE_DONE.md`](../WORK_TO_BE_DONE.md).
+5. **Completed — Wide-Ribbon `v2` Full-Band Pipeline, Censored-Window PCHIP Inversion & OOD-Width Benchmarks (`UNIFIED-FB-V2-*`, `UNIFIED-WINDOW-PM2EV-32K`, `UNIFIED-OOD-WIDTHS-100PERFAM`, `JOINT-FLOW-OOD-WIDTHS-11800`)**:
+   - Accelerated exact Caroli RGF (`fast_caroli_spectrum`), fixed `L = 100`-cell wide-ribbon (`w ∈ [4, 50]`, `CAP_G0_V2 = 320.0`) schema with targeted multi-orbital `train_only` enrichment and Stage-1 pattern inverse-propensity weighting (`unified_models.py`), anti-leakage PCHIP fixed-window (`[-2, +2] eV`) pipeline (`slice_unified_window.py`), and out-of-support width (`w ∈ {2, 3} ∪ [51, 64]`) benchmarks across both 3-stage structural and classifier-free 40D joint flow pipelines.
+6. **Open Roadmap (`WORK_TO_BE_DONE.md`) & Active Learning (On Hold)**:
+   - Next phase-space, flow-unification, and realizability items—retraining classifier-free flows on wide `unified_fullband_v2` (`w ∈ [4, 50]`, `L = 100`), multi-window conditioning with censored-window isometry equivalence sets, local Jacobian $J^\top J$ sloppy-vs.-stiff analysis, weak-shell pruning, intrinsic Slater–Koster / thermal realizability filters, and Peierls flux / electrostatic gate knobs—are tracked in [`WORK_TO_BE_DONE.md`](../WORK_TO_BE_DONE.md).
    - The round-1 active-learning proposal is written (`results/inverse_design/active/cells_round1.json`); generating its 50,000 draws remains on hold (`results/inverse_design/active/run_round1.sh`).

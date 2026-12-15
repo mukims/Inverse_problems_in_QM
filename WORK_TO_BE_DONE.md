@@ -53,3 +53,15 @@ Currently, transport checks the clean-channel Landauer bound $T(E) \le C(E)$, an
 - [ ] **Later Candidate Knobs (Optional)**
   - Spin-orbit coupling / Zeeman splitting ($2\times 2$ spin blocks; connects naturally to silicene/germanene/TMD physics).
   - Asymmetric / selective lead-contact coupling (`leads.py`).
+
+---
+
+## 4. Wide-Ribbon Flow Unification & Censored Energy-Window Extensions
+
+Follow-ups motivated by the fixed-length wide-ribbon (`v2`), censored observation window, and out-of-support width (`w ∈ {2, 3} ∪ [51, 64]`) pipelines (`src/tbribbon/fullband_data.py`, `src/shazam/inverse/unified_models.py`, `src/shazam/inverse/joint_flow.py`):
+
+- [ ] **Retrain Classifier-Free Device & Universal Flows on Wide `unified_fullband_v2` Support (`build_joint_cache.py`, `train_joint_flow.py`, `train_universal_flow.py`)**
+  - Extend the unified multi-source flow cache with fixed-length (`L = 100` unit cells), wide-ribbon (`w ∈ [4, 50]`, `CAP_G0_V2 = 320.0`), multi-orbital-enriched `unified_fullband_v2` draws across all 12 hexagonal and tetragonal Wyckoff patterns so continuous ODE flows eliminate the legacy `w ≤ 22` width ceiling on multi-sublattice families while keeping sub-grid narrow-width extrapolation (`w < 4`).
+- [ ] **Multi-Window Conditioning & Censored-Window Isometry Equivalence Sets (`slice_unified_window.py`, `fullband_data.py`, `joint_codec.py`)**
+  - Train window-conditioned structural and flow models across randomized experimental energy windows $[E_{\min}, E_{\max}]$ using shape-preserving PCHIP resampling (`to_input_fixed_window`) and explicit left/right band-edge censoring indicators.
+  - Detect and group **censored-window spectral isometries** (distinct crystal families or `(w, t)` scalings whose interior channel staircases coincide when band edges lie outside $[E_{\min}, E_{\max}]$) so inverse reports return the full equivalence class rather than an arbitrary single representative.

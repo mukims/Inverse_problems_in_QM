@@ -20,10 +20,13 @@ the inverse problem: from one transmission spectrum T(E), read the ribbon's mate
 ## Folders
 
 ```
-src/         importable code: tbribbon (hexagonal & tetragonal engines), atlaslib, shazam (incl. inverse/), agnr, paths
-scripts/     generate/ (simulate, leads), build/ (atlas, lookup, autoencoder, inverse, structural & flow models),
-             evaluate/, explore/ (surrogate search, flow inference CLI, 2D misfit bowls), experiments/ (studies),
-             report/ (figures, DB export), data/
+src/         importable code: tbribbon (hexagonal & tetragonal engines, accelerated Caroli RGF), atlaslib,
+             shazam (incl. inverse/), agnr, paths
+scripts/     generate/ (simulate clouds, parent & unified full-band v1/v2 corpora, OOD-width suites, leads),
+             build/ (atlas, lookup, autoencoder, inverse, structural & flow models),
+             evaluate/ (lookup, structural v1/v2, censored-window, OOD-width & flow benchmarks),
+             explore/ (surrogate search, flow inference CLI, 2D misfit bowls), experiments/ (studies),
+             report/ (figures, DB export), data/ (store indexing, fixed-window PCHIP slicing)
 notebooks/   Jupyter notebooks (agnr/, inverse_design/, ...)
 results/     what the scripts write: metrics, logs, figures, checkpoints
 tests/       pytest suite (tbribbon, atlaslib, inverse design, structural pipeline, flow models, misfit bowls)
